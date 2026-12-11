@@ -57,9 +57,18 @@ NICHE_TOOL_LINKS = {
         "/alat-hemat#dana-darurat (Kalkulator Dana Darurat & Target Tabungan)",
         "/alat-hemat#belanja-hemat (Checklist Belanja Dapur Hemat Mingguan)",
     ],
+    "sudutkreatif.web.id": [
+        "/kalkulator-usaha#kalkulator-hpp (Kalkulator HPP, Harga Jual & Titik Balik Modal UMKM)",
+        "/kalkulator-usaha#ide-usaha (Cari Ide Usaha Kreatif sesuai Modal & Waktu)",
+    ],
     "mesinwaktu.web.id": [
         "/mulai (Panduan Belajar AI dari Nol & Kamus Istilah)",
     ],
+}
+
+NICHE_FOCUS_MAP = {
+    "sudutkreatif.web.id": "Sudut Ekonomi Kreatif: ide usaha kreatif rumahan modal kecil/menengah, produk digital, kerajinan custom, kuliner kemasan PO, jasa studio mini UMKM, hitungan HPP/untung-rugi realistis, dan cara dapat pembeli pertama.",
+    "hidupfrugal.web.id": "HidupFrugal: pengelolaan gaji realistis, dana darurat, belanja dapur hemat, dan literasi keuangan harian Indonesia.",
 }
 
 INDO_MONTHS = [
@@ -239,8 +248,12 @@ def generate_article(keyword, niche_name, domain, search_context, existing_slugs
         "}"
     )
 
+    niche_focus = NICHE_FOCUS_MAP.get(domain, "")
+    focus_line = f"Fokus Tema Terkini: {niche_focus}\n" if niche_focus else ""
+
     user_prompt = (
         f"Niche Blog: {niche_name} (Domain: {domain})\n"
+        f"{focus_line}"
         f"Keyword Utama: {keyword}\n"
         f"Tanggal Terbit: {today_label} | Tahun Acuan Panduan: {target_year}\n\n"
         "Ketentuan penulisan:\n"
