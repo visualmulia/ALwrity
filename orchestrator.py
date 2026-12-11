@@ -41,6 +41,60 @@ NICHE_MAP = {
     5: ("6_saturday_pets", "sobatbulu.web.id"),
 }
 
+NICHE_AUTHOR_MAP = {
+    "mesinwaktu.web.id": "Tim Redaksi MesinWaktu",
+    "sudutkreatif.web.id": "Tim Redaksi SudutKreatif",
+    "potkota.web.id": "Tim Redaksi PotKota",
+    "hidupfrugal.web.id": "Tim Redaksi HidupFrugal",
+    "rutelokal.web.id": "Tim Redaksi RuteLokal",
+    "sobatbulu.web.id": "Tim Redaksi SobatBulu",
+}
+
+NICHE_TOOL_LINKS = {
+    "hidupfrugal.web.id": [
+        "/alat-hemat#peta-gaji (Kalkulator Peta Gaji & Anggaran Bulanan)",
+        "/alat-hemat#kebocoran (Cek Kebocoran Halus / Pengeluaran Receh)",
+        "/alat-hemat#dana-darurat (Kalkulator Dana Darurat & Target Tabungan)",
+        "/alat-hemat#belanja-hemat (Checklist Belanja Dapur Hemat Mingguan)",
+    ],
+    "mesinwaktu.web.id": [
+        "/mulai (Panduan Belajar AI dari Nol & Kamus Istilah)",
+    ],
+}
+
+INDO_MONTHS = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+]
+
+def get_wita_date():
+    """Return current date in WITA (UTC+8)."""
+    wita_tz = datetime.timezone(datetime.timedelta(hours=8))
+    return datetime.datetime.now(wita_tz).date()
+
+def get_editorial_time_context():
+    """Return dynamic date string and forward-looking editorial year (e.g., 2027 in late 2026)."""
+    today = get_wita_date()
+    month_name = INDO_MONTHS[today.month - 1]
+    today_label = f"{today.day} {month_name} {today.year}"
+    target_year = today.year + 1 if today.month >= 11 else today.year
+    return today, today_label, target_year
+
+def fetch_existing_blog_slugs(domain, limit=15):
+    """Best-effort fetch of live /blog/<slug> paths from sitemap-0.xml for natural internal linking."""
+    try:
+        import requests
+        url = f"https://www.{domain}/sitemap-0.xml"
+        res = requests.get(url, timeout=8, headers={"User-Agent": "TernakBlogBot/1.0"})
+        if res.status_code != 200:
+            return []
+        matches = re.findall(r"<loc>https?://[^/]+(/blog/[^/<]+)/?</loc>", res.text)
+        unique_paths = list(dict.fromkeys(matches))
+        return unique_paths[:limit]
+    except Exception as e:
+        logger.warning(f"Could not fetch existing slugs for {domain}: {e}")
+        return []
+
 def load_root_env():
     """Load root environment configurations."""
     root_env_path = os.path.join(os.getcwd(), ".env")
@@ -139,8 +193,8 @@ def perform_web_search(query):
     logger.info("No search API keys configured or search failed. Proceeding without web search grounding.")
     return search_context
 
-def generate_article(keyword, niche_name, domain, search_context):
-    """Call DeepSeek API to write the blog article based on the keyword and web search context."""
+def generate_article(keyword, niche_name, domain, search_context, existing_slugs=None):
+    """Call DeepSeek API to write a humanist, current-year Indonesian blog article."""
     api_key = os.getenv("DEEPSEEK_API_KEY")
     base_url = os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
 
@@ -150,38 +204,60 @@ def generate_article(keyword, niche_name, domain, search_context):
     from openai import OpenAI
     client = OpenAI(api_key=api_key, base_url=base_url)
 
+    today, today_label, target_year = get_editorial_time_context()
+    existing_slugs = existing_slugs or []
+    tool_links = NICHE_TOOL_LINKS.get(domain, [])
+
+    links_block = ""
+    if existing_slugs or tool_links:
+        lines = [f"- {p}" for p in tool_links] + [f"- {s}" for s in existing_slugs]
+        links_block = (
+            "\n\nTautan Internal yang Tersedia di Website (pilih 2–3 yang paling relevan untuk disematkan alami di tengah kalimat paragraf dengan format `[teks jangkar](/path)`):\n"
+            + "\n".join(lines)
+        )
+
     # Prompt configuration
     system_prompt = (
-        "Anda adalah Senior Content Writer, SEO, dan GEO (Generative Engine Optimization) Expert Bahasa Indonesia.\n"
-        "Tugas Anda adalah menulis artikel blog yang mendalam, terstruktur rapi, "
-        "menarik, dan ramah SEO/GEO agar mudah dipahami serta dikutip oleh AI Search Engines (seperti Google SGE, Perplexity, dsb).\n"
-        "Gunakan Bahasa Indonesia yang alami, mengalir, dan informatif.\n"
+        "Anda adalah Editor Senior & Penulis Konten Bahasa Indonesia yang hangat, humanis, membumi, dan paham SEO/GEO.\n"
+        f"KONTEKS WAKTU SAAT INI: Hari ini tanggal {today_label}. Tahun acuan panduan ke depan adalah **{target_year}**.\n"
+        "Aturan mutlak penanggalan:\n"
+        f"- DILARANG keras menulis tahun lama seperti 2023, 2024, atau 2025 sebagai kondisi 'terbaru' atau 'saat ini' (jangan tulis 'Panduan 2025' atau 'per Januari 2025').\n"
+        f"- Jika mencantumkan tahun panduan atau proyeksi tren/harga, gunakan **{target_year}** (atau 'akhir {today.year} menuju {target_year}').\n\n"
+        "Gaya Bahasa & Karakter Penulisan:\n"
+        "- Mengalir seperti ngobrol santai dengan teman yang berpengalaman, pakai sapaan akrab **'kamu' / 'kita'** (JANGAN memakai kata kaku 'Anda').\n"
+        "- Empatik dan realistis terhadap kondisi hidup sehari-hari di Indonesia (nominal Rupiah nyata, contoh kejadian harian); tidak menggurui dan tidak seperti makalah.\n"
+        "- Jika menyebut istilah teknis/asing/finansial, langsung jelaskan dengan 1 kalimat analogi sederhana di sampingnya.\n"
+        "- DILARANG memakai subjudul template robot seperti `## Pendahuluan` atau `## Kesimpulan`.\n"
+        "- DILARANG memakai label berulang seperti `**Jawaban singkat:**` atau penutup `**Actionable tip:**`.\n"
+        "- Gunakan subjudul `##` dan `###` yang naratif dan menarik (gaya majalah), buka setiap bagian `##` dengan kalimat inti yang langsung menjawab pertanyaan pembaca secara alami sebelum uraian detail (ramah GEO/AI search tanpa label kaku).\n\n"
         "Format respon wajib berupa JSON valid dengan skema berikut:\n"
         "{\n"
-        '  "title": "Judul Artikel yang Menarik dan Mengandung Kata Kunci",\n'
-        '  "meta_description": "Deskripsi meta (150-160 karakter) untuk Google Search.",\n'
+        '  "title": "Judul Artikel yang Menarik, Manusiawi, dan Mengandung Kata Kunci",\n'
+        '  "meta_description": "Deskripsi meta (145-160 karakter) dalam bahasa yang akrab dan mengundang klik.",\n'
         '  "tags": ["Tag1", "Tag2"],\n'
-        '  "content": "Isi artikel lengkap dalam format Markdown (gunakan H2, H3, bullet points, dsb. Jangan menyertakan judul artikel di dalam isi konten ini)."\n'
+        '  "content": "Isi artikel lengkap format Markdown (minimal 900 kata, buka langsung dengan hook cerita/situasi nyata tanpa H1 dan tanpa subjudul Pendahuluan)."\n'
         "}"
     )
 
     user_prompt = (
         f"Niche Blog: {niche_name} (Domain: {domain})\n"
-        f"Keyword Utama: {keyword}\n\n"
+        f"Keyword Utama: {keyword}\n"
+        f"Tanggal Terbit: {today_label} | Tahun Acuan Panduan: {target_year}\n\n"
         "Ketentuan penulisan:\n"
-        "1. Tulis minimal 800 kata.\n"
-        "2. Masukkan kata kunci utama secara alami di dalam konten.\n"
-        "3. Gunakan H2 dan H3 untuk membagi topik pembahasan secara logis.\n"
-        "4. Fokus pada kegunaan informasi dan AdSense-friendly (CPC tinggi).\n"
-        "5. Jangan buat judul H1 di awal isi konten (properti 'content'), cukup tulis langsung pembahasannya.\n"
-        "6. Optimalkan GEO (Generative Engine Optimization): Gunakan pendekatan 'answer-first' (berikan jawaban ringkas/kesimpulan langsung di awal paragraf H2 sebelum penjelasan rinci). Sertakan juga minimal satu tabel perbandingan (comparison table) dalam format Markdown untuk merangkum perbandingan fitur, kelebihan/kekurangan, atau data pendukung lainnya.\n"
-        "7. Kembalikan respon hanya dalam bentuk JSON valid sesuai skema yang telah ditentukan."
+        "1. Tulis minimal 900 kata dengan alur cerita sehari-hari yang dekat dengan pembaca Indonesia.\n"
+        "2. Pakai kata ganti 'kamu' / 'kita' secara konsisten (nol kata 'Anda').\n"
+        "3. Gunakan 3–5 heading H2 yang deskriptif & naratif (jangan 'Pendahuluan' atau 'Kesimpulan').\n"
+        "4. Sertakan minimal satu tabel perbandingan Markdown yang bersih dengan data wajar terkini.\n"
+        "5. Jika memakai hasil riset web di bawah, utamakan info terbaru dan buang angka/tahun lama (2024/2025) yang sudah kedaluwarsa; jujurlah bila tarif bisa berubah di aplikasi resmi.\n"
+        "6. Sematkan 2–3 internal link relevan secara alami di dalam paragraf bila daftar tautan tersedia di bawah.\n"
+        "7. Kembalikan hanya JSON valid sesuai skema."
+        f"{links_block}"
     )
 
     if search_context:
-        user_prompt += f"\n\nBerikut adalah hasil riset pencarian web (Web Search Context) untuk dijadikan bahan referensi faktual:\n{search_context}"
+        user_prompt += f"\n\nHasil riset pencarian web (Web Search Context) untuk bahan referensi faktual (perhatikan bila ada info lama, selalu sesuaikan ke kondisi {today.year}–{target_year}):\n{search_context}"
 
-    logger.info("Requesting content generation from DeepSeek API...")
+    logger.info(f"Requesting content generation from DeepSeek API (target year: {target_year})...")
     
     response = client.chat.completions.create(
         model="deepseek-chat",
@@ -190,7 +266,7 @@ def generate_article(keyword, niche_name, domain, search_context):
             {"role": "user", "content": user_prompt}
         ],
         response_format={"type": "json_object"},
-        temperature=0.3
+        temperature=0.6
     )
 
     resp_text = response.choices[0].message.content.strip()
@@ -199,7 +275,7 @@ def generate_article(keyword, niche_name, domain, search_context):
     logger.info("Successfully generated article from DeepSeek.")
     return article_data
 
-def format_decap_cms(article_data):
+def format_decap_cms(article_data, domain=""):
     """Format article for Decap CMS: parse template and merge YAML frontmatter + content."""
     template_path = os.path.join("niche_workspaces", "decap_frontmatter_template.txt")
     if not os.path.exists(template_path):
@@ -208,15 +284,17 @@ def format_decap_cms(article_data):
     with open(template_path, "r", encoding="utf-8") as f:
         template_content = f.read()
 
-    # Get today's date
-    today_str = datetime.date.today().isoformat()
+    # Use WITA local date so articles match Indonesian publishing schedule
+    today_str = get_wita_date().isoformat()
+    author_name = NICHE_AUTHOR_MAP.get(domain, "Admin")
 
-    # Replace values in template
+    # Replace values in template cleanly
     frontmatter = template_content
-    frontmatter = frontmatter.replace('{{title}}', article_data["title"])
+    frontmatter = frontmatter.replace('{{title}}', str(article_data["title"]).replace('"', "'"))
     frontmatter = frontmatter.replace('{{date}}', today_str)
+    frontmatter = frontmatter.replace('author: "Admin"', f'author: "{author_name}"')
     frontmatter = frontmatter.replace('{{image_path}}', '') # Featured image is intentionally left empty
-    frontmatter = frontmatter.replace('{{meta_description}}', article_data["meta_description"])
+    frontmatter = frontmatter.replace('{{meta_description}}', str(article_data["meta_description"]).replace('"', "'"))
 
     # Handle tags (Decap CMS template expects 2 tags)
     tags = article_data.get("tags", [])
@@ -366,16 +444,19 @@ def main():
     try:
         # 2. Get and pop the keyword
         keyword = get_keyword_and_update(niche_dir)
+        _, _, target_year = get_editorial_time_context()
         
-        # 3. Perform web search context grounding (optional but recommended)
-        search_context = perform_web_search(keyword)
+        # 3. Perform web search context grounding with current/target year so pricing & trends stay fresh
+        search_query = f"{keyword} {target_year}" if str(target_year) not in keyword else keyword
+        search_context = perform_web_search(search_query)
+        existing_slugs = fetch_existing_blog_slugs(domain)
         
-        # 4. Generate content using DeepSeek API
-        article_data = generate_article(keyword, niche_dir, domain, search_context)
+        # 4. Generate content using DeepSeek API with humanist prompt & time context
+        article_data = generate_article(keyword, niche_dir, domain, search_context, existing_slugs=existing_slugs)
         article_title = article_data.get("title", keyword)
         
         # 5. Format for Decap CMS
-        formatted_content = format_decap_cms(article_data)
+        formatted_content = format_decap_cms(article_data, domain=domain)
         
         # 6. Push to GitHub
         success = execute_git_push(formatted_content, keyword, article_title)
