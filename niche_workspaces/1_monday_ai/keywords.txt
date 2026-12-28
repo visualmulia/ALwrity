@@ -1,4 +1,3 @@
-Cara menggunakan AI untuk merencanakan keuangan pribadi
 Rekomendasi tools AI untuk deteksi plagiarisme
 Cara menulis prompt ChatGPT yang menghasilkan tulisan manusia
 Cara integrasi AI ke Google Sheets untuk olah data
